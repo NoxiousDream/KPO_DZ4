@@ -1,0 +1,26 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: gateway
+  cloud:
+    gateway:
+      routes:
+        - id: orders
+          uri: ${ORDERS_URL:http://localhost:8081}
+          predicates:
+            - Path=/api/orders/**
+        - id: payments
+          uri: ${PAYMENTS_URL:http://localhost:8082}
+          predicates:
+            - Path=/api/accounts/**
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: always

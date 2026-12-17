@@ -1,0 +1,155 @@
+name: vyshmarket
+
+services:
+  # ------------------------- инфраструктура -------------------------
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    container_name: vyshmarket-rabbit
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: market
+      RABBITMQ_DEFAULT_PASS: market
+    volumes:
+      - rabbit-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    restart: unless-stopped
+
+  pg-orders:
+    image: postgres:16-alpine
+    container_name: vyshmarket-pg-orders
+    environment:
+      POSTGRES_DB: orders
+      POSTGRES_USER: orders
+      POSTGRES_PASSWORD: orders
+    ports:
+      - "5433:5432"
+    volumes:
+      - orders-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U orders -d orders"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  pg-payments:
+    image: postgres:16-alpine
+    container_name: vyshmarket-pg-payments
+    environment:
+      POSTGRES_DB: payments
+      POSTGRES_USER: payments
+      POSTGRES_PASSWORD: payments
+    ports:
+      - "5434:5432"
+    volumes:
+      - payments-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U payments -d payments"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  # --------------------------- сервисы ------------------------------
+  orders-service:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        MODULE: orders-service
+    image: vyshmarket/orders-service:local
+    container_name: vyshmarket-orders
+    environment:
+      SERVER_PORT: "8081"
+      ORDERS_DB_URL: jdbc:postgresql://pg-orders:5432/orders
+      ORDERS_DB_USER: orders
+      ORDERS_DB_PASSWORD: orders
+      RABBIT_HOST: rabbitmq
+      RABBIT_PORT: "5672"
+      RABBIT_USER: market
+      RABBIT_PASSWORD: market
+    ports:
+      - "8081:8081"
+    depends_on:
+      pg-orders:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8081/actuator/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 40s
+    restart: unless-stopped
+
+  payments-service:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        MODULE: payments-service
+    image: vyshmarket/payments-service:local
+    container_name: vyshmarket-payments
+    environment:
+      SERVER_PORT: "8082"
+      PAYMENTS_DB_URL: jdbc:postgresql://pg-payments:5432/payments
+      PAYMENTS_DB_USER: payments
+      PAYMENTS_DB_PASSWORD: payments
+      RABBIT_HOST: rabbitmq
+      RABBIT_PORT: "5672"
+      RABBIT_USER: market
+      RABBIT_PASSWORD: market
+    ports:
+      - "8082:8082"
+    depends_on:
+      pg-payments:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8082/actuator/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 40s
+    restart: unless-stopped
+
+  gateway:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        MODULE: gateway
+    image: vyshmarket/gateway:local
+    container_name: vyshmarket-gateway
+    environment:
+      SERVER_PORT: "8080"
+      ORDERS_URL: http://orders-service:8081
+      PAYMENTS_URL: http://payments-service:8082
+    ports:
+      - "8080:8080"
+    depends_on:
+      orders-service:
+        condition: service_healthy
+      payments-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/actuator/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 30s
+    restart: unless-stopped
+
+volumes:
+  rabbit-data:
+  orders-data:
+  payments-data:

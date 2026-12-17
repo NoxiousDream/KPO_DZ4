@@ -1,0 +1,8 @@
+rootProject.name = 'KPO_DZ4'
+
+include 'gateway'
+include 'orders-service'
+include 'payments-service'
+include 'gateway'
+include 'orders-service'
+include 'payments-service'
